@@ -1,0 +1,443 @@
+openapi: 3.0.3
+info:
+  title: Irrigation Analytics API
+  description: |
+    REST API service for irrigation analytics and monitoring in agricultural platforms.
+    
+    ## Features
+    - Irrigation analytics with year-over-year comparisons
+    - Time-series data with daily, weekly, and monthly aggregations
+    - Sector breakdown for detailed analysis
+    - Optimized for large datasets
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: https://localhost:8443
+    description: Local development server (HTTPS)
+  - url: http://localhost:8080
+    description: Local development server (HTTP direct)
+
+tags:
+  - name: irrigation
+    description: Irrigation analytics endpoints
+  - name: health
+    description: Service health and metrics
+
+paths:
+  /health:
+    get:
+      tags:
+        - health
+      summary: Health check endpoint
+      description: Returns service health status
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  timestamp:
+                    type: string
+                    format: date-time
+                    example: "2024-01-15T10:30:00Z"
+
+  /metrics:
+    get:
+      tags:
+        - health
+      summary: Service metrics
+      description: Returns service metrics including request counts, latency, and error rates
+      operationId: getMetrics
+      responses:
+        '200':
+          description: Metrics retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Metrics'
+
+  /v1/farms/{farm_id}/irrigation/analytics:
+    get:
+      tags:
+        - irrigation
+      summary: Get irrigation analytics
+      description: |
+        Returns irrigation analytics for a given farm with year-over-year comparisons.
+        
+        ## Features
+        - Aggregated metrics for the specified period
+        - Year-over-year comparisons (same_period_-1 and same_period_-2)
+        - Time-series data with configurable aggregation
+        - Sector breakdown
+        
+        ## Efficiency Calculation
+        `efficiency = real_amount / nominal_amount`
+        
+        Edge cases (zero nominal amount) are handled by returning 0.
+      operationId: getIrrigationAnalytics
+      parameters:
+        - name: farm_id
+          in: path
+          required: true
+          description: Farm ID
+          schema:
+            type: integer
+            minimum: 1
+            example: 1
+        - name: start_date
+          in: query
+          required: false
+          description: Start date in ISO 8601 format
+          schema:
+            type: string
+            format: date-time
+            example: "2024-01-01T00:00:00Z"
+        - name: end_date
+          in: query
+          required: false
+          description: End date in ISO 8601 format
+          schema:
+            type: string
+            format: date-time
+            example: "2024-01-31T23:59:59Z"
+        - name: sector_id
+          in: query
+          required: false
+          description: Filter by specific irrigation sector
+          schema:
+            type: integer
+            minimum: 1
+            example: 1
+        - name: aggregation
+          in: query
+          required: false
+          description: Aggregation level for time series
+          schema:
+            type: string
+            enum: [daily, weekly, monthly]
+            default: daily
+            example: daily
+      responses:
+        '200':
+          description: Analytics retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsResponse'
+        '400':
+          description: Bad request - Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidFarmId:
+                  summary: Invalid farm ID
+                  value:
+                    error: "invalid farm_id: must be a positive integer"
+                    code: "INVALID_FARM_ID"
+                invalidDateFormat:
+                  summary: Invalid date format
+                  value:
+                    error: "invalid start_date format: use ISO 8601"
+                    code: "INVALID_DATE_FORMAT"
+                invalidAggregation:
+                  summary: Invalid aggregation
+                  value:
+                    error: "invalid aggregation: must be daily, weekly, or monthly"
+                    code: "INVALID_AGGREGATION"
+        '404':
+          description: Farm not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "farm not found"
+                code: "FARM_NOT_FOUND"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "internal server error"
+                code: "INTERNAL_ERROR"
+
+components:
+  schemas:
+    AnalyticsResponse:
+      type: object
+      required:
+        - farm_id
+        - period
+        - aggregation
+        - metrics
+        - time_series
+        - sector_breakdown
+      properties:
+        farm_id:
+          type: integer
+          description: Farm ID
+          example: 1
+        period:
+          $ref: '#/components/schemas/Period'
+        aggregation:
+          type: string
+          enum: [daily, weekly, monthly]
+          description: Aggregation level used
+          example: daily
+        metrics:
+          $ref: '#/components/schemas/Metrics'
+        time_series:
+          type: array
+          description: Time series data
+          items:
+            $ref: '#/components/schemas/TimeSeriesEntry'
+        sector_breakdown:
+          type: array
+          description: Breakdown by irrigation sector
+          items:
+            $ref: '#/components/schemas/SectorBreakdown'
+
+    Period:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          format: date-time
+          description: Period start date
+          example: "2024-01-01T00:00:00Z"
+        end:
+          type: string
+          format: date-time
+          description: Period end date
+          example: "2024-01-31T23:59:59Z"
+
+    Metrics:
+      type: object
+      required:
+        - total_irrigation_volume_mm
+        - total_irrigation_events
+        - average_efficiency
+        - efficiency_range
+      properties:
+        total_irrigation_volume_mm:
+          type: number
+          format: float
+          description: Total irrigation volume in millimeters
+          example: 450.5
+        total_irrigation_events:
+          type: integer
+          description: Total number of irrigation events
+          example: 120
+        average_efficiency:
+          type: number
+          format: float
+          description: Average efficiency (real/nominal)
+          minimum: 0
+          maximum: 2
+          example: 0.85
+        efficiency_range:
+          $ref: '#/components/schemas/EfficiencyRange'
+        same_period_-1:
+          $ref: '#/components/schemas/PeriodMetrics'
+        same_period_-2:
+          $ref: '#/components/schemas/PeriodMetrics'
+        period_comparison:
+          $ref: '#/components/schemas/PeriodComparison'
+
+    EfficiencyRange:
+      type: object
+      required:
+        - min
+        - max
+      properties:
+        min:
+          type: number
+          format: float
+          description: Minimum efficiency
+          example: 0.72
+        max:
+          type: number
+          format: float
+          description: Maximum efficiency
+          example: 0.98
+
+    PeriodMetrics:
+      type: object
+      description: Metrics for a historical period (nullable if no data exists)
+      properties:
+        total_irrigation_volume_mm:
+          type: number
+          format: float
+          example: 420.3
+        total_irrigation_events:
+          type: integer
+          example: 115
+        average_efficiency:
+          type: number
+          format: float
+          example: 0.82
+        efficiency_range:
+          $ref: '#/components/schemas/EfficiencyRange'
+
+    PeriodComparison:
+      type: object
+      description: Percentage changes compared to previous periods
+      properties:
+        vs_same_period_-1:
+          $ref: '#/components/schemas/ChangeMetrics'
+        vs_same_period_-2:
+          $ref: '#/components/schemas/ChangeMetrics'
+
+    ChangeMetrics:
+      type: object
+      description: Percentage changes (nullable if previous period has no data)
+      properties:
+        volume_change_percent:
+          type: number
+          format: float
+          nullable: true
+          description: Volume change percentage
+          example: 7.2
+        events_change_percent:
+          type: number
+          format: float
+          nullable: true
+          description: Events count change percentage
+          example: 4.3
+        efficiency_change_percent:
+          type: number
+          format: float
+          nullable: true
+          description: Efficiency change percentage
+          example: 3.7
+
+    TimeSeriesEntry:
+      type: object
+      required:
+        - date
+        - nominal_amount_mm
+        - real_amount_mm
+        - efficiency
+        - event_count
+      properties:
+        date:
+          type: string
+          description: Date/period (format depends on aggregation)
+          example: "2024-01-01"
+        nominal_amount_mm:
+          type: number
+          format: float
+          description: Nominal (planned) irrigation amount in mm
+          example: 12.5
+        real_amount_mm:
+          type: number
+          format: float
+          description: Real (actual) irrigation amount in mm
+          example: 10.8
+        efficiency:
+          type: number
+          format: float
+          description: Efficiency for this period
+          example: 0.864
+        event_count:
+          type: integer
+          description: Number of irrigation events
+          example: 3
+
+    SectorBreakdown:
+      type: object
+      required:
+        - sector_id
+        - sector_name
+        - total_volume_mm
+        - average_efficiency
+      properties:
+        sector_id:
+          type: integer
+          description: Sector ID
+          example: 1
+        sector_name:
+          type: string
+          description: Sector name
+          example: "Sector A - North"
+        total_volume_mm:
+          type: number
+          format: float
+          description: Total irrigation volume for this sector
+          example: 150.2
+        average_efficiency:
+          type: number
+          format: float
+          description: Average efficiency for this sector
+          example: 0.88
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Human-readable error message
+          example: "farm not found"
+        code:
+          type: string
+          description: Error code for programmatic handling
+          example: "FARM_NOT_FOUND"
+        details:
+          type: object
+          description: Additional error details
+          additionalProperties: true
+
+    ServiceMetrics:
+      type: object
+      properties:
+        total_requests:
+          type: integer
+          description: Total number of requests
+          example: 1500
+        total_errors:
+          type: integer
+          description: Total number of errors
+          example: 25
+        error_rate:
+          type: number
+          format: float
+          description: Error rate percentage
+          example: 1.67
+        avg_latency_ms:
+          type: number
+          format: float
+          description: Average latency in milliseconds
+          example: 45.3
+        endpoints:
+          type: object
+          description: Per-endpoint metrics
+          additionalProperties:
+            type: object
+            properties:
+              count:
+                type: integer
+              error_count:
+                type: integer
+              avg_latency_ms:
+                type: number

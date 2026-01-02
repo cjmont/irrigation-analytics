@@ -1,0 +1,108 @@
+# docker-compose.yml - Orquesta múltiples contenedores
+# Define cómo se conectan la aplicación, BD y nginx
+
+version: '3.8'
+
+services:
+  # ============================================
+  # PostgreSQL - Base de datos
+  # ============================================
+  db:
+    image: postgres:15-alpine
+    container_name: irrigation-db
+    environment:
+      # Variables de entorno para configurar PostgreSQL
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: irrigation
+    # Volumen para persistir datos entre reinicios
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Puerto expuesto solo para desarrollo local
+    ports:
+      - "5432:5432"
+    # Healthcheck para verificar que la BD está lista
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - irrigation-network
+
+  # ============================================
+  # Aplicación Go - API REST
+  # ============================================
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: irrigation-app
+    environment:
+      # Configuración de la aplicación via variables de entorno
+      SERVER_PORT: "8080"
+      DATABASE_URL: "postgres://postgres:postgres@db:5432/irrigation?sslmode=disable"
+      LOG_LEVEL: "info"
+      ENVIRONMENT: "development"
+    # Esperar a que la BD esté lista antes de iniciar
+    depends_on:
+      db:
+        condition: service_healthy
+    # Puerto interno (no expuesto públicamente, solo via nginx)
+    expose:
+      - "8080"
+    networks:
+      - irrigation-network
+
+  # ============================================
+  # Nginx - Reverse Proxy con TLS
+  # ============================================
+  nginx:
+    image: nginx:alpine
+    container_name: irrigation-nginx
+    # Puertos expuestos:
+    # - 8443: HTTPS (TLS terminado aquí)
+    # - 8080: HTTP (redirige a HTTPS en producción)
+    ports:
+      - "8443:443"
+      - "8080:80"
+    # Montar configuración y certificados
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - app
+    networks:
+      - irrigation-network
+
+  # ============================================
+  # Seeding - Ejecutar una vez para crear datos
+  # ============================================
+  seed:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: irrigation-seed
+    # Sobrescribir comando para ejecutar seed en lugar de server
+    command: ["./seed"]
+    environment:
+      DATABASE_URL: "postgres://postgres:postgres@db:5432/irrigation?sslmode=disable"
+    depends_on:
+      db:
+        condition: service_healthy
+    # No reiniciar - solo ejecutar una vez
+    restart: "no"
+    networks:
+      - irrigation-network
+    # Perfil para ejecutar manualmente: docker-compose --profile seed up seed
+    profiles:
+      - seed
+
+# Volúmenes persistentes
+volumes:
+  postgres_data:
+
+# Red interna para comunicación entre servicios
+networks:
+  irrigation-network:
+    driver: bridge
