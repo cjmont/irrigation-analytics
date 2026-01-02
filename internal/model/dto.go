@@ -91,3 +91,26 @@ type ErrorResponse struct {
 	Code    string                 `json:"code,omitempty"`
 	Details map[string]interface{} `json:"details,omitempty"`
 }
+
+// POST
+// CreateIrrigationRequest - Body del POST para crear evento de riego
+type CreateIrrigationRequest struct {
+    IrrigationSectorID uint    `json:"irrigation_sector_id" binding:"required"`
+    StartTime          string  `json:"start_time" binding:"required"`           // ISO 8601
+    EndTime            string  `json:"end_time" binding:"required"`             // ISO 8601
+    NominalAmount      float32 `json:"nominal_amount_mm" binding:"required,gt=0"`
+    RealAmount         float32 `json:"real_amount_mm" binding:"required,gte=0"`
+}
+
+// CreateIrrigationResponse - Respuesta después de crear
+type CreateIrrigationResponse struct {
+    ID                 uint    `json:"id"`
+    FarmID             uint    `json:"farm_id"`
+    IrrigationSectorID uint    `json:"irrigation_sector_id"`
+    StartTime          string  `json:"start_time"`
+    EndTime            string  `json:"end_time"`
+    NominalAmountMM    float32 `json:"nominal_amount_mm"`
+    RealAmountMM       float32 `json:"real_amount_mm"`
+    Efficiency         float32 `json:"efficiency"`
+    Message            string  `json:"message"`
+}

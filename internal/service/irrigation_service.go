@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"irrigation-analytics/internal/model"
@@ -17,6 +18,7 @@ import (
 // IrrigationService - Interface de operaciones de negocio
 type IrrigationService interface {
 	GetIrrigationAnalytics(ctx context.Context, req *model.AnalyticsRequest) (*model.AnalyticsResponse, error)
+	CreateIrrigationData(ctx context.Context, farmID uint, req *model.CreateIrrigationRequest) (*model.CreateIrrigationResponse, error)  // POST
 }
 
 // irrigationService - Implementación del servicio
@@ -36,6 +38,9 @@ func NewIrrigationService(repo repository.IrrigationRepository, logger *zap.Logg
 // Errores personalizados
 var ErrFarmNotFound = errors.New("farm not found")
 var ErrInvalidDateRange = errors.New("invalid date range: end_date must be after start_date")
+var ErrSectorNotFound = errors.New("sector not found")                    // POST
+var ErrSectorNotInFarm = errors.New("sector does not belong to this farm") // post
+var ErrInvalidTimeRange = errors.New("end_time must be after start_time")  // post
 
 // GetIrrigationAnalytics - Obtiene analytics completos
 func (s *irrigationService) GetIrrigationAnalytics(ctx context.Context, req *model.AnalyticsRequest) (*model.AnalyticsResponse, error) {
@@ -281,4 +286,86 @@ func (s *irrigationService) calculateChanges(current, previous *repository.Aggre
 	}
 
 	return changes
+}
+
+//post
+// CreateIrrigationData - Crea un nuevo evento de riego
+func (s *irrigationService) CreateIrrigationData(ctx context.Context, farmID uint, req *model.CreateIrrigationRequest) (*model.CreateIrrigationResponse, error) {
+    logger := s.logger.With(zap.Uint("farm_id", farmID))
+    logger.Info("creating irrigation data")
+
+    // 1. Validar que la finca existe
+    _, err := s.repo.GetFarmByID(ctx, farmID)
+    if err != nil {
+        if errors.Is(err, gorm.ErrRecordNotFound) {
+            return nil, ErrFarmNotFound
+        }
+        return nil, err
+    }
+
+    // 2. Validar que el sector existe
+    sector, err := s.repo.GetSectorByID(ctx, req.IrrigationSectorID)
+    if err != nil {
+        if errors.Is(err, gorm.ErrRecordNotFound) {
+            return nil, ErrSectorNotFound
+        }
+        return nil, err
+    }
+
+    // 3. Validar que el sector pertenece a la finca
+    if sector.FarmID != farmID {
+        return nil, ErrSectorNotInFarm
+    }
+
+    // 4. Parsear fechas
+    startTime, err := time.Parse(time.RFC3339, req.StartTime)
+    if err != nil {
+        return nil, fmt.Errorf("invalid start_time format: %w", err)
+    }
+
+    endTime, err := time.Parse(time.RFC3339, req.EndTime)
+    if err != nil {
+        return nil, fmt.Errorf("invalid end_time format: %w", err)
+    }
+
+    // 5. Validar que end_time > start_time
+    if endTime.Before(startTime) || endTime.Equal(startTime) {
+        return nil, ErrInvalidTimeRange
+    }
+
+    // 6. Crear el registro
+    irrigationData := &model.IrrigationData{
+        FarmID:             farmID,
+        IrrigationSectorID: req.IrrigationSectorID,
+        StartTime:          startTime,
+        EndTime:            endTime,
+        NominalAmount:      req.NominalAmount,
+        RealAmount:         req.RealAmount,
+    }
+
+    err = s.repo.CreateIrrigationData(ctx, irrigationData)
+    if err != nil {
+        logger.Error("failed to create irrigation data", zap.Error(err))
+        return nil, err
+    }
+
+    // 7. Calcular eficiencia
+    var efficiency float32 = 0
+    if req.NominalAmount > 0 {
+        efficiency = req.RealAmount / req.NominalAmount
+    }
+
+    logger.Info("irrigation data created successfully", zap.Uint("id", irrigationData.ID))
+
+    return &model.CreateIrrigationResponse{
+        ID:                 irrigationData.ID,
+        FarmID:             farmID,
+        IrrigationSectorID: req.IrrigationSectorID,
+        StartTime:          startTime.Format(time.RFC3339),
+        EndTime:            endTime.Format(time.RFC3339),
+        NominalAmountMM:    req.NominalAmount,
+        RealAmountMM:       req.RealAmount,
+        Efficiency:         efficiency,
+        Message:            "irrigation data created successfully",
+    }, nil
 }

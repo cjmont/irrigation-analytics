@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"strings"
 
 	"irrigation-analytics/internal/model"
 	"irrigation-analytics/internal/service"
@@ -146,6 +147,82 @@ func (c *IrrigationController) handleError(ctx *gin.Context, err error) {
 			Code:  "INTERNAL_ERROR",
 		})
 	}
+}
+
+// POST
+// CreateIrrigationData - POST /v1/farms/:farm_id/irrigation
+func (c *IrrigationController) CreateIrrigationData(ctx *gin.Context) {
+    // 1. Parsear farm_id del path
+    farmIDStr := ctx.Param("farm_id")
+    farmID, err := strconv.ParseUint(farmIDStr, 10, 32)
+    if err != nil {
+        ctx.JSON(http.StatusBadRequest, model.ErrorResponse{
+            Error: "invalid farm_id: must be a positive integer",
+            Code:  "INVALID_FARM_ID",
+        })
+        return
+    }
+
+    // 2. Parsear body JSON
+    var req model.CreateIrrigationRequest
+    if err := ctx.ShouldBindJSON(&req); err != nil {
+        ctx.JSON(http.StatusBadRequest, model.ErrorResponse{
+            Error:   "invalid request body",
+            Code:    "INVALID_REQUEST_BODY",
+            Details: map[string]interface{}{"validation_error": err.Error()},
+        })
+        return
+    }
+
+    // 3. Llamar al service
+    response, err := c.service.CreateIrrigationData(ctx.Request.Context(), uint(farmID), &req)
+    if err != nil {
+        c.handleCreateError(ctx, err)
+        return
+    }
+
+    // 4. Retornar respuesta exitosa
+    ctx.JSON(http.StatusCreated, response)
+}
+
+// handleCreateError - Maneja errores del POST
+func (c *IrrigationController) handleCreateError(ctx *gin.Context, err error) {
+    switch {
+    case errors.Is(err, service.ErrFarmNotFound):
+        ctx.JSON(http.StatusNotFound, model.ErrorResponse{
+            Error: "farm not found",
+            Code:  "FARM_NOT_FOUND",
+        })
+    case errors.Is(err, service.ErrSectorNotFound):
+        ctx.JSON(http.StatusNotFound, model.ErrorResponse{
+            Error: "sector not found",
+            Code:  "SECTOR_NOT_FOUND",
+        })
+    case errors.Is(err, service.ErrSectorNotInFarm):
+        ctx.JSON(http.StatusBadRequest, model.ErrorResponse{
+            Error: "sector does not belong to this farm",
+            Code:  "SECTOR_NOT_IN_FARM",
+        })
+    case errors.Is(err, service.ErrInvalidTimeRange):
+        ctx.JSON(http.StatusBadRequest, model.ErrorResponse{
+            Error: "end_time must be after start_time",
+            Code:  "INVALID_TIME_RANGE",
+        })
+    default:
+        // Verificar si es error de formato de fecha
+        if strings.Contains(err.Error(), "invalid") && strings.Contains(err.Error(), "time") {
+            ctx.JSON(http.StatusBadRequest, model.ErrorResponse{
+                Error: err.Error(),
+                Code:  "INVALID_DATE_FORMAT",
+            })
+            return
+        }
+        c.logger.Error("internal error", zap.Error(err))
+        ctx.JSON(http.StatusInternalServerError, model.ErrorResponse{
+            Error: "internal server error",
+            Code:  "INTERNAL_ERROR",
+        })
+    }
 }
 
 // HealthCheck - GET /health

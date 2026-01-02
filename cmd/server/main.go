@@ -172,6 +172,9 @@ func setupRouter(cfg *config.Config, logger *zap.Logger, irrigationCtrl *control
 		{
 			// GET /v1/farms/:farm_id/irrigation/analytics
 			farms.GET("/:farm_id/irrigation/analytics", irrigationCtrl.GetIrrigationAnalytics)
+
+			// POST - Crear evento de riego (NUEVO)
+			farms.POST("/:farm_id/irrigation", irrigationCtrl.CreateIrrigationData)
 		}
 	}
 

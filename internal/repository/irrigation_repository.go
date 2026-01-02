@@ -13,6 +13,8 @@ type IrrigationRepository interface {
 	GetIrrigationAnalytics(ctx context.Context, req *model.AnalyticsRequest) (*AggregatedData, error)
 	GetTimeSeries(ctx context.Context, req *model.AnalyticsRequest) ([]TimeSeriesRow, error)
 	GetSectorBreakdown(ctx context.Context, req *model.AnalyticsRequest) ([]SectorBreakdownRow, error)
+	GetSectorByID(ctx context.Context, sectorID uint) (*model.IrrigationSector, error)  // POST
+    CreateIrrigationData(ctx context.Context, data *model.IrrigationData) error         // POST
 }
 
 type AggregatedData struct {
@@ -216,4 +218,19 @@ func MigrateModels(db *gorm.DB) error {
 	}
 
 	return CreateIndexes(db)
+}
+
+// GetSectorByID - Obtiene un sector por ID
+func (r *irrigationRepository) GetSectorByID(ctx context.Context, sectorID uint) (*model.IrrigationSector, error) {
+    var sector model.IrrigationSector
+    err := r.db.WithContext(ctx).First(&sector, sectorID).Error
+    if err != nil {
+        return nil, err
+    }
+    return &sector, nil
+}
+
+// CreateIrrigationData - Inserta un nuevo evento de riego
+func (r *irrigationRepository) CreateIrrigationData(ctx context.Context, data *model.IrrigationData) error {
+    return r.db.WithContext(ctx).Create(data).Error
 }
